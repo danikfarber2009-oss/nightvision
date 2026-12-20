@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Night Vision</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Night Vision">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{--acc:#7dff9b;--ink:#dcf5df;--dim:#8fb39a;--panel:rgba(10,20,13,.86);--line:#24402d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+button,label{font:inherit;color:inherit;cursor:pointer;-webkit-user-select:none;user-select:none}
+#view{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+#view.fit{object-fit:contain}
+.top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;background:linear-gradient(#000a,#0000)}
+.top::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:36px;padding:6px 14px;border-radius:18px;border:1px solid #fff3;background:#0008;font-size:14px;font-weight:600}
+.chip[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.ret{position:fixed;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none;opacity:.45;
+ background:linear-gradient(var(--acc),var(--acc)) center/1px 100% no-repeat,linear-gradient(var(--acc),var(--acc)) center/100% 1px no-repeat}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:14px 22px calc(env(safe-area-inset-bottom) + 16px);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;background:linear-gradient(#0000,#000b)}
+.side{display:flex;gap:10px}.side.r{justify-content:flex-end}
+.ic{width:48px;height:48px;border-radius:50%;border:1px solid #fff4;background:#0009;display:grid;place-items:center;font-size:13px;font-weight:700}
+.ic[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+#shutter{width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:var(--acc);box-shadow:0 0 0 3px #0008}
+#shutter:active{transform:scale(.93)}
+#start{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:30px;background:#000}
+#start h1{font-size:34px;margin:0 0 6px;color:var(--acc)}
+#start p{color:var(--dim);margin:0 0 20px}
+.big{min-height:52px;padding:12px 28px;border-radius:26px;border:0;background:var(--acc);color:#04140a;font-weight:700;font-size:17px}
+#msg{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 120px);text-align:center;color:#ffd27d;font-size:14px;pointer-events:none;text-shadow:0 1px 3px #000}
+#panel{position:fixed;left:0;right:0;bottom:0;background:var(--panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 20px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .25s}
+#panel.open{transform:none}
+#panel label{display:block;margin:4px 0 10px;font-size:14px}
+#panel span{display:flex;justify-content:space-between;color:var(--dim)}
+#panel output{color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--acc);height:30px}
+.prow{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.pbtn{min-height:44px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:#0b170f;font-weight:600;font-size:14px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+#sheet{position:fixed;inset:0;background:#000e;display:grid;place-items:center;padding:20px}
+#sheet[hidden],#start[hidden]{display:none}
+#sheet img{max-width:100%;max-height:68vh;border-radius:10px;-webkit-touch-callout:default}
+#sheet .c{text-align:center}
+#sheet p{color:var(--dim);font-size:14px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="view" width="720" height="960"></canvas>
+<div class="ret" id="ret"></div>
+
+<div class="top" id="modes">
+ <button class="chip" data-m="green" aria-pressed="true">Green</button>
+ <button class="chip" data-m="white" aria-pressed="false">White</button>
+ <button class="chip" data-m="thermal" aria-pressed="false">Thermal look</button>
+ <button class="chip" data-m="color" aria-pressed="false">Bright color</button>
+</div>
+
+<div class="bar">
+ <div class="side">
+  <button class="ic" id="setBtn" aria-label="Settings">⚙︎</button>
+  <button class="ic" id="torch" aria-label="Torch" hidden>💡</button>
+ </div>
+ <button id="shutter" aria-label="Take picture"></button>
+ <div class="side r">
+  <button class="ic" id="flip" aria-label="Switch camera">⟲</button>
+  <button class="ic" id="hold" aria-label="Freeze frame" aria-pressed="false">II</button>
+ </div>
+</div>
+<div id="msg" role="status"></div>
+
+<div id="panel">
+ <label><span>Gain <output id="oGain"></output></span><input id="gain" type="range" min="0.6" max="3" step="0.05" value="1.5"></label>
+ <label><span>Shadow boost <output id="oGamma"></output></span><input id="gamma" type="range" min="1" max="3.5" step="0.05" value="1.9"></label>
+ <label><span>Noise reduction <output id="oDen"></output></span><input id="den" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+ <label><span>Frame smoothing <output id="oSmooth"></output></span><input id="smooth" type="range" min="0" max="0.95" step="0.05" value="0.75"></label>
+ <label><span>Grain <output id="oGrain"></output></span><input id="grain" type="range" min="0" max="1" step="0.05" value="0.2"></label>
+ <div class="prow">
+  <label class="pbtn" for="fPhoto">Open photo</label><input id="fPhoto" type="file" accept="image/*">
+  <label class="pbtn" for="fVideo">Open video</label><input id="fVideo" type="file" accept="video/*">
+  <button class="pbtn" id="liveBtn">Back to live</button>
+  <button class="pbtn" id="reset">Reset</button>
+  <button class="pbtn" id="closeSet">Done</button>
+ </div>
+</div>
+
+<div id="start">
+ <div>
+  <h1>Night Vision</h1>
+  <p>Amplifies low light from your camera in real time.</p>
+  <button class="big" id="go">Start camera</button>
+  <p id="startMsg" style="margin-top:16px"></p>
+ </div>
+</div>
+
+<div id="sheet" hidden><div class="c">
+ <img id="shot" alt="Captured night vision image">
+ <p>Press and hold the image → Save to Photos</p>
+ <div class="prow" style="justify-content:center">
+  <button class="pbtn" id="share">Share / Save</button>
+  <button class="pbtn" id="closeShot">Close</button>
+ </div>
+</div></div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const cv=$('view'),cx=cv.getContext('2d',{willReadFrequently:true});
+const work=document.createElement('canvas'),wx=work.getContext('2d',{willReadFrequently:true});
+const DEF={gain:1.5,gamma:1.9,den:.35,smooth:.75,grain:.2};
+const ids=Object.keys(DEF);
+let mode='green',raf=0,vid=null,stream=null,acc=null,vig=null,vw=0,vh=0,photo=null,pend=0,facing='environment',held=false,torchOn=false,lastBlob=null;
+
+/* remember settings */
+try{const s=JSON.parse(localStorage.getItem('nv')||'{}');for(const k of ids)if(s[k]!=null)$(k).value=s[k];if(s.mode)mode=s.mode}catch(e){}
+const persist=()=>{try{const s={mode};for(const k of ids)s[k]=+$(k).value;localStorage.setItem('nv',JSON.stringify(s))}catch(e){}};
+
+const P=()=>({gain:+$('gain').value,gamma:+$('gamma').value,den:+$('den').value,grain:+$('grain').value,smooth:+$('smooth').value});
+let mt=0;const msg=(t,ms=3500)=>{$('msg').textContent=t||'';clearTimeout(mt);if(t)mt=setTimeout(()=>$('msg').textContent='',ms)};
+
+const thermal=(()=>{const s=[[0,0,0,0],[.25,60,0,120],[.5,200,0,60],[.75,255,140,0],[1,255,255,230]],t=new Uint8Array(768);
+ for(let i=0;i<256;i++){const v=i/255;let k=0;while(k<s.length-2&&v>s[k+1][0])k++;const a=s[k],b=s[k+1],f=(v-a[0])/(b[0]-a[0]);for(let c=0;c<3;c++)t[i*3+c]=a[c+1]+(b[c+1]-a[c+1])*f}return t})();
+
+function vignette(w,h){const v=new Float32Array(w*h),mx=w/2,my=h/2,m=Math.hypot(mx,my);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const d=Math.hypot(x-mx,y-my)/m;v[y*w+x]=1-.5*d*d}return v}
+
+function blur(a,w,h,r){const t=new Float32Array(a.length),o=new Float32Array(a.length),n=2*r+1;
+ for(let y=0;y<h;y++){const row=y*w;let s=0;for(let x=-r;x<=r;x++)s+=a[row+Math.min(w-1,Math.max(0,x))];
+  for(let x=0;x<w;x++){t[row+x]=s/n;s+=a[row+Math.min(w-1,x+r+1)]-a[row+Math.max(0,x-r)]}}
+ for(let x=0;x<w;x++){let s=0;for(let y=-r;y<=r;y++)s+=t[Math.min(h-1,Math.max(0,y))*w+x];
+  for(let y=0;y<h;y++){o[y*w+x]=s/n;s+=t[Math.min(h-1,y+r+1)*w+x]-t[Math.max(0,y-r)*w+x]}}
+ return o}
+
+function render(img,w,h,temporal){
+ const p=P(),d=img.data,N=w*h;
+ if(!vig||vw!==w||vh!==h){vig=vignette(w,h);vw=w;vh=h;acc=null}
+ let L=new Float32Array(N);
+ for(let i=0,j=0;i<N;i++,j+=4)L[i]=.299*d[j]+.587*d[j+1]+.114*d[j+2];
+ if(temporal){if(!acc)acc=L;else{const a=1-p.smooth;for(let i=0;i<N;i++)acc[i]+=(L[i]-acc[i])*a}L=acc}
+ const r=Math.round(p.den*(temporal?3:5)),B=r?blur(L,w,h,r):L;
+ const H=new Uint32Array(256);for(let i=0;i<N;i++)H[Math.min(255,B[i]|0)]++;
+ let lo=0,hi=255,c=0;for(let i=0;i<256;i++){c+=H[i];if(c>=N*.01){lo=i;break}}
+ c=0;for(let i=0;i<256;i++){c+=H[i];if(c>=N*.995){hi=i;break}}
+ if(hi-lo<10)hi=lo+10;
+ const lut=new Float32Array(256);
+ for(let i=0;i<256;i++){let v=(i-lo)/(hi-lo);v=v<0?0:v>1?1:v;v=Math.pow(v,1/p.gamma)*p.gain;lut[i]=v>1?1:v}
+ const g=p.grain*.28,scan=mode==='green'||mode==='white';
+ for(let i=0,j=0;i<N;i++,j+=4){
+  const b=Math.min(255,B[i]|0);let v=lut[b]*vig[i];
+  if(g)v+=(Math.random()-.5)*g;
+  if(scan&&((i/w|0)&1))v*=.88;
+  v=v<0?0:v>1?1:v;
+  if(mode==='green'){d[j]=255*v*v*.45;d[j+1]=255*v;d[j+2]=255*v*v*.3}
+  else if(mode==='white'){d[j]=232*v;d[j+1]=238*v;d[j+2]=255*v}
+  else if(mode==='thermal'){const k=(v*255|0)*3;d[j]=thermal[k];d[j+1]=thermal[k+1];d[j+2]=thermal[k+2]}
+  else{const f=v*255/(B[i]+6);d[j]=Math.min(255,d[j]*f);d[j+1]=Math.min(255,d[j+1]*f);d[j+2]=Math.min(255,d[j+2]*f)}
+ }
+ return img}
+
+function stop(){cancelAnimationFrame(raf);if(vid){vid.pause();if(vid.src&&vid.src.startsWith('blob:'))URL.revokeObjectURL(vid.src)}vid=null;
+ if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;acc=null;torchOn=false;$('torch').hidden=true}
+
+function loop(){
+ if(!vid)return;
+ if(!held&&vid.readyState>=2&&vid.videoWidth){
+  const s=Math.min(1,720/Math.max(vid.videoWidth,vid.videoHeight)),w=Math.round(vid.videoWidth*s),h=Math.round(vid.videoHeight*s);
+  if(work.width!==w||work.height!==h){work.width=w;work.height=h;cv.width=w;cv.height=h}
+  wx.drawImage(vid,0,0,w,h);
+  cx.putImageData(render(wx.getImageData(0,0,w,h),w,h,true),0,0)}
+ raf=requestAnimationFrame(loop)}
+
+async function startLive(){
+ stop();photo=null;cv.classList.remove('fit');$('ret').hidden=false;
+ if(!navigator.mediaDevices?.getUserMedia)throw new Error('nocam');
+ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},audio:false});
+ vid=document.createElement('video');vid.playsInline=true;vid.muted=true;vid.setAttribute('playsinline','');vid.srcObject=stream;
+ await vid.play();
+ const tr=stream.getVideoTracks()[0];
+ try{const cap=tr.getCapabilities?.();if(cap&&cap.torch)$('torch').hidden=false}catch(e){}
+ loop()}
+
+$('go').onclick=async()=>{
+ try{await startLive();$('start').hidden=true}
+ catch(e){$('startMsg').textContent=e.message==='nocam'?'This browser has no camera access. Open the app in Safari.':'Camera permission was denied. Allow it in Settings → Safari → Camera, then try again.'}};
+
+$('flip').onclick=async()=>{facing=facing==='environment'?'user':'environment';try{await startLive()}catch(e){msg('Could not switch camera.')}};
+$('hold').onclick=()=>{held=!held;$('hold').setAttribute('aria-pressed',held);msg(held?'Frozen':'')};
+$('torch').onclick=async()=>{const tr=stream?.getVideoTracks()[0];if(!tr)return;
+ try{torchOn=!torchOn;await tr.applyConstraints({advanced:[{torch:torchOn}]});$('torch').setAttribute('aria-pressed',torchOn)}catch(e){msg('Torch not supported here.')}};
+
+$('shutter').onclick=()=>{
+ cv.toBlob(b=>{lastBlob=b;$('shot').src=URL.createObjectURL(b);$('sheet').hidden=false},'image/jpeg',.92)};
+$('share').onclick=async()=>{
+ if(!lastBlob)return;const f=new File([lastBlob],'nightvision-'+Date.now()+'.jpg',{type:'image/jpeg'});
+ try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else msg('Press and hold the image to save it.')}catch(e){}};
+$('closeShot').onclick=()=>{$('sheet').hidden=true;if($('shot').src)URL.revokeObjectURL($('shot').src)};
+
+$('setBtn').onclick=()=>$('panel').classList.add('open');
+$('closeSet').onclick=()=>$('panel').classList.remove('open');
+$('liveBtn').onclick=async()=>{$('panel').classList.remove('open');try{await startLive()}catch(e){msg('Camera unavailable.')}};
+$('reset').onclick=()=>{for(const k of ids){$(k).value=DEF[k];$(k).dispatchEvent(new Event('input'))}};
+
+function drawPhoto(){if(!photo)return;const {w,h}=photo;cv.width=w;cv.height=h;
+ cx.putImageData(render(new ImageData(new Uint8ClampedArray(photo.data),w,h),w,h,false),0,0)}
+function redraw(){if(photo&&!vid){cancelAnimationFrame(pend);pend=requestAnimationFrame(drawPhoto)}}
+
+$('fPhoto').onchange=e=>{const f=e.target.files[0];if(!f)return;stop();$('ret').hidden=true;cv.classList.add('fit');$('panel').classList.remove('open');$('start').hidden=true;
+ const url=URL.createObjectURL(f),im=new Image();
+ im.onload=()=>{const s=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight)),w=Math.round(im.naturalWidth*s),h=Math.round(im.naturalHeight*s);
+  work.width=w;work.height=h;wx.drawImage(im,0,0,w,h);photo={w,h,data:wx.getImageData(0,0,w,h).data};URL.revokeObjectURL(url);drawPhoto()};
+ im.onerror=()=>msg("That photo couldn't be opened.");im.src=url;e.target.value=''};
+
+$('fVideo').onchange=async e=>{const f=e.target.files[0];if(!f)return;stop();photo=null;$('ret').hidden=true;cv.classList.add('fit');$('panel').classList.remove('open');$('start').hidden=true;
+ vid=document.createElement('video');vid.playsInline=true;vid.muted=true;vid.loop=true;vid.src=URL.createObjectURL(f);
+ try{await vid.play();loop()}catch(err){msg("That video couldn't be played.")}e.target.value=''};
+
+const setMode=m=>{mode=m;for(const x of $('modes').children)x.setAttribute('aria-pressed',x.dataset.m===m)};
+setMode(mode);
+$('modes').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;setMode(b.dataset.m);persist();redraw()};
+
+const fmt={gain:v=>v.toFixed(2)+'×',gamma:v=>v.toFixed(1),den:v=>Math.round(v*100)+'%',smooth:v=>Math.round(v*100)+'%',grain:v=>Math.round(v*100)+'%'};
+for(const k of ids){const o=$('o'+k[0].toUpperCase()+k.slice(1)),u=()=>o.textContent=fmt[k](+$(k).value);u();
+ $(k).addEventListener('input',()=>{u();persist();redraw()})}
+
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)stop();else if(!document.hidden&&$('start').hidden&&!vid&&!photo)startLive().catch(()=>{})});
+
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
