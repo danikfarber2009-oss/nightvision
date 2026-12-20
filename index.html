@@ -81,7 +81,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 <div id="msg" role="status"></div>
 
 <div id="panel">
- <label><span>Gain <output id="oGain"></output></span><input id="gain" type="range" min="0.6" max="6" step="0.05" value="1.5"></label>
+ <label><span>Gain <output id="oGain"></output></span><input id="gain" type="range" min="0.6" max="6" step="0.05" value="1.2"></label>
  <label><span>Shadow boost <output id="oGamma"></output></span><input id="gamma" type="range" min="1" max="3.5" step="0.05" value="1.9"></label>
  <label><span>Noise reduction <output id="oDen"></output></span><input id="den" type="range" min="0" max="1" step="0.05" value="0.35"></label>
  <label><span>Frame smoothing <output id="oSmooth"></output></span><input id="smooth" type="range" min="0" max="0.97" step="0.01" value="0.8"></label>
@@ -121,7 +121,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 const $=i=>document.getElementById(i);
 const cv=$('view'),cx=cv.getContext('2d',{willReadFrequently:true});
 const work=document.createElement('canvas'),wx=work.getContext('2d',{willReadFrequently:true});
-const DEF={gain:1.5,gamma:1.9,den:.35,smooth:.8,grain:.35,halo:.5,hex:.5};let fov=1,sLo=-1,sHi=-1,warm=0;let lastHi=255,frames=0;
+const DEF={gain:1.2,gamma:1.9,den:.35,smooth:.8,grain:.35,halo:.5,hex:.5};let fov=1,sLo=-1,sHi=-1,warm=0;let lastHi=255,frames=0;
 function mkVid(){const v=document.createElement('video');v.className='hid';v.playsInline=true;v.muted=true;v.autoplay=true;v.setAttribute('playsinline','');v.setAttribute('muted','');v.setAttribute('autoplay','');document.body.appendChild(v);return v}
 const ids=Object.keys(DEF);
 let mode='green',raf=0,vid=null,stream=null,acc=null,vig=null,hexm=null,vw=0,vh=0,photo=null,pend=0,facing='environment',held=false,lastBlob=null;
@@ -167,10 +167,10 @@ function render(img,w,h,temporal){
  for(let i=0;i<256;i++){let v=(i-lo)/span;v=v<0?0:v>1?1:v;v=Math.pow(v,1/p.gamma)*p.gain;lut[i]=v>1?1:v}
  /* halo / bloom around bright lights */
  let G=null;
- if(tube&&p.halo>0){const thr=lo+span*.72,M=new Float32Array(N);let any=0;
-  for(let i=0;i<N;i++){const e=B[i]-thr;if(e>0){M[i]=e;any=1}}
-  if(any){const hr=Math.max(3,Math.round(Math.min(w,h)/45));G=blur(blur(M,w,h,hr),w,h,hr)}}
- const hk=p.halo*5/span,dark=Math.max(0,1-lastHi/120);
+ if(tube&&p.halo>0){const thr=Math.max(hi,lo+span*.85),k=1/(256-thr),M=new Float32Array(N);let any=0;
+  for(let i=0;i<N;i++){const e=L[i]-thr;if(e>0){M[i]=e*k;any=1}}
+  if(any){const hr=Math.max(4,Math.round(Math.min(w,h)/22));G=blur(blur(blur(M,w,h,hr),w,h,hr),w,h,hr>>1)}}
+ const hk=p.halo*6,dark=Math.max(0,1-lastHi/120);
  const noise=p.grain*(.12+.25*dark),spark=tube?p.grain*(.0006+.004*dark):0,hx=tube?p.hex*.22:0;
  const wu=warm?Math.min(1,(performance.now()-warm)/1400):1;
  for(let i=0,j=0;i<N;i++,j+=4){
