@@ -18,6 +18,9 @@ html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.4 -a
 button,label{font:inherit;color:inherit;cursor:pointer;-webkit-user-select:none;user-select:none}
 #view{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
 #view.fit{object-fit:contain}
+#view.fov1{-webkit-mask-image:radial-gradient(circle 47vmin at 50% 50%,#000 93%,transparent 100%);mask-image:radial-gradient(circle 47vmin at 50% 50%,#000 93%,transparent 100%)}
+#view.fov2{-webkit-mask-image:radial-gradient(circle 36vmin at 32% 50%,#000 92%,transparent 100%),radial-gradient(circle 36vmin at 68% 50%,#000 92%,transparent 100%);mask-image:radial-gradient(circle 36vmin at 32% 50%,#000 92%,transparent 100%),radial-gradient(circle 36vmin at 68% 50%,#000 92%,transparent 100%)}
+.ret{display:none!important}
 .top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;background:linear-gradient(#000a,#0000)}
 .top::-webkit-scrollbar{display:none}
 .chip{flex:none;min-height:36px;padding:6px 14px;border-radius:18px;border:1px solid #fff3;background:#0008;font-size:14px;font-weight:600}
@@ -67,7 +70,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 <div class="bar">
  <div class="side">
   <button class="ic" id="setBtn" aria-label="Settings">⚙︎</button>
-  <button class="ic" id="torch" aria-label="Torch" hidden>💡</button>
+  <button class="ic" id="fovBtn" aria-label="Field of view: single tube">◎</button>
  </div>
  <button id="shutter" aria-label="Take picture"></button>
  <div class="side r">
@@ -82,7 +85,10 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
  <label><span>Shadow boost <output id="oGamma"></output></span><input id="gamma" type="range" min="1" max="3.5" step="0.05" value="1.9"></label>
  <label><span>Noise reduction <output id="oDen"></output></span><input id="den" type="range" min="0" max="1" step="0.05" value="0.35"></label>
  <label><span>Frame smoothing <output id="oSmooth"></output></span><input id="smooth" type="range" min="0" max="0.97" step="0.01" value="0.8"></label>
- <label><span>Grain <output id="oGrain"></output></span><input id="grain" type="range" min="0" max="1" step="0.05" value="0.2"></label>
+ <label><span>Halo around lights <output id="oHalo"></output></span><input id="halo" type="range" min="0" max="1" step="0.05" value="0.5"></label>
+ <label><span>Scintillation (sparkle noise) <output id="oGrain"></output></span><input id="grain" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+ <label><span>Tube pattern (honeycomb) <output id="oHex"></output></span><input id="hex" type="range" min="0" max="1" step="0.05" value="0.5"></label>
+ <div class="prow" id="fovRow"><button class="pbtn" data-f="1">Single tube</button><button class="pbtn" data-f="2">Dual tube</button><button class="pbtn" data-f="0">Full screen</button></div>
  <div class="prow">
   <label class="pbtn" for="fPhoto">Open photo</label><input id="fPhoto" type="file" accept="image/*">
   <label class="pbtn" for="fVideo">Open video</label><input id="fVideo" type="file" accept="video/*">
@@ -115,23 +121,26 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 const $=i=>document.getElementById(i);
 const cv=$('view'),cx=cv.getContext('2d',{willReadFrequently:true});
 const work=document.createElement('canvas'),wx=work.getContext('2d',{willReadFrequently:true});
-const DEF={gain:1.5,gamma:1.9,den:.35,smooth:.8,grain:.2};let lastHi=255,frames=0;
+const DEF={gain:1.5,gamma:1.9,den:.35,smooth:.8,grain:.35,halo:.5,hex:.5};let fov=1,sLo=-1,sHi=-1,warm=0;let lastHi=255,frames=0;
 function mkVid(){const v=document.createElement('video');v.className='hid';v.playsInline=true;v.muted=true;v.autoplay=true;v.setAttribute('playsinline','');v.setAttribute('muted','');v.setAttribute('autoplay','');document.body.appendChild(v);return v}
 const ids=Object.keys(DEF);
-let mode='green',raf=0,vid=null,stream=null,acc=null,vig=null,vw=0,vh=0,photo=null,pend=0,facing='environment',held=false,torchOn=false,lastBlob=null;
+let mode='green',raf=0,vid=null,stream=null,acc=null,vig=null,hexm=null,vw=0,vh=0,photo=null,pend=0,facing='environment',held=false,lastBlob=null;
 
 /* remember settings */
-try{const s=JSON.parse(localStorage.getItem('nv')||'{}');for(const k of ids)if(s[k]!=null)$(k).value=s[k];if(s.mode)mode=s.mode}catch(e){}
-const persist=()=>{try{const s={mode};for(const k of ids)s[k]=+$(k).value;localStorage.setItem('nv',JSON.stringify(s))}catch(e){}};
+try{const s=JSON.parse(localStorage.getItem('nv')||'{}');for(const k of ids)if(s[k]!=null)$(k).value=s[k];if(s.mode)mode=s.mode;if(s.fov!=null)fov=s.fov}catch(e){}
+const persist=()=>{try{const s={mode,fov};for(const k of ids)s[k]=+$(k).value;localStorage.setItem('nv',JSON.stringify(s))}catch(e){}};
 
-const P=()=>({gain:+$('gain').value,gamma:+$('gamma').value,den:+$('den').value,grain:+$('grain').value,smooth:+$('smooth').value});
+const P=()=>({gain:+$('gain').value,gamma:+$('gamma').value,den:+$('den').value,grain:+$('grain').value,smooth:+$('smooth').value,halo:+$('halo').value,hex:+$('hex').value});
 let mt=0;const msg=(t,ms=3500)=>{$('msg').textContent=t||'';clearTimeout(mt);if(t)mt=setTimeout(()=>$('msg').textContent='',ms)};
 
 const thermal=(()=>{const s=[[0,0,0,0],[.25,60,0,120],[.5,200,0,60],[.75,255,140,0],[1,255,255,230]],t=new Uint8Array(768);
  for(let i=0;i<256;i++){const v=i/255;let k=0;while(k<s.length-2&&v>s[k+1][0])k++;const a=s[k],b=s[k+1],f=(v-a[0])/(b[0]-a[0]);for(let c=0;c<3;c++)t[i*3+c]=a[c+1]+(b[c+1]-a[c+1])*f}return t})();
 
-function vignette(w,h){const v=new Float32Array(w*h),mx=w/2,my=h/2,m=Math.hypot(mx,my);
- for(let y=0;y<h;y++)for(let x=0;x<w;x++){const d=Math.hypot(x-mx,y-my)/m;v[y*w+x]=1-.5*d*d}return v}
+function vignette(w,h){const v=new Float32Array(w*h),mx=w/2,my=h/2,m=Math.min(w,h)/2;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const d=Math.hypot(x-mx,y-my)/m;v[y*w+x]=Math.max(.25,1-.42*d*d)}return v}
+function honeycomb(w,h){const m=new Float32Array(w*h),c=Math.max(3,Math.min(w,h)/150),rh=c*.866;
+ for(let y=0;y<h;y++){const row=Math.floor(y/rh),off=(row&1)*c/2,dy=(y-row*rh)/rh-.5;
+  for(let x=0;x<w;x++){const dx=(((x+off)%c)/c)-.5,d=dx*dx+dy*dy*1.2;m[y*w+x]=Math.min(1,d*3.2)}}return m}
 
 function blur(a,w,h,r){const t=new Float32Array(a.length),o=new Float32Array(a.length),n=2*r+1;
  for(let y=0;y<h;y++){const row=y*w;let s=0;for(let x=-r;x<=r;x++)s+=a[row+Math.min(w-1,Math.max(0,x))];
@@ -141,34 +150,47 @@ function blur(a,w,h,r){const t=new Float32Array(a.length),o=new Float32Array(a.l
  return o}
 
 function render(img,w,h,temporal){
- const p=P(),d=img.data,N=w*h;
- if(!vig||vw!==w||vh!==h){vig=vignette(w,h);vw=w;vh=h;acc=null}
+ const p=P(),d=img.data,N=w*h,tube=mode==='green'||mode==='white';
+ if(!vig||vw!==w||vh!==h){vig=vignette(w,h);hexm=honeycomb(w,h);vw=w;vh=h;acc=null;sLo=-1}
  let L=new Float32Array(N);
  for(let i=0,j=0;i<N;i++,j+=4)L[i]=.299*d[j]+.587*d[j+1]+.114*d[j+2];
  if(temporal){if(!acc)acc=L;else{const a=1-p.smooth;for(let i=0;i<N;i++)acc[i]+=(L[i]-acc[i])*a}L=acc}
- const r=Math.round(p.den*(temporal?3:5)),B=r?blur(L,w,h,r):L;
+ const r=Math.round(p.den*(temporal?3:5))+(tube?1:0),B=r?blur(L,w,h,r):L;
  const H=new Uint32Array(256);for(let i=0;i<N;i++)H[Math.min(255,B[i]|0)]++;
  let lo=0,hi=255,c=0;for(let i=0;i<256;i++){c+=H[i];if(c>=N*.01){lo=i;break}}
  c=0;for(let i=0;i<256;i++){c+=H[i];if(c>=N*.995){hi=i;break}}
  if(temporal)lastHi=hi;
  if(hi-lo<10)hi=lo+10;
- const lut=new Float32Array(256);
- for(let i=0;i<256;i++){let v=(i-lo)/(hi-lo);v=v<0?0:v>1?1:v;v=Math.pow(v,1/p.gamma)*p.gain;lut[i]=v>1?1:v}
- const g=p.grain*.28,scan=mode==='green'||mode==='white';
+ /* automatic brightness control: like a real tube, gain settles over ~half a second */
+ if(temporal){if(sLo<0){sLo=lo;sHi=hi}else{sLo+=(lo-sLo)*.08;sHi+=(hi-sHi)*.08}lo=sLo;hi=sHi}
+ const span=hi-lo,lut=new Float32Array(256);
+ for(let i=0;i<256;i++){let v=(i-lo)/span;v=v<0?0:v>1?1:v;v=Math.pow(v,1/p.gamma)*p.gain;lut[i]=v>1?1:v}
+ /* halo / bloom around bright lights */
+ let G=null;
+ if(tube&&p.halo>0){const thr=lo+span*.72,M=new Float32Array(N);let any=0;
+  for(let i=0;i<N;i++){const e=B[i]-thr;if(e>0){M[i]=e;any=1}}
+  if(any){const hr=Math.max(3,Math.round(Math.min(w,h)/45));G=blur(blur(M,w,h,hr),w,h,hr)}}
+ const hk=p.halo*5/span,dark=Math.max(0,1-lastHi/120);
+ const noise=p.grain*(.12+.25*dark),spark=tube?p.grain*(.0006+.004*dark):0,hx=tube?p.hex*.22:0;
+ const wu=warm?Math.min(1,(performance.now()-warm)/1400):1;
  for(let i=0,j=0;i<N;i++,j+=4){
-  const b=Math.min(255,B[i]|0);let v=lut[b]*vig[i];
-  if(g)v+=(Math.random()-.5)*g;
-  if(scan&&((i/w|0)&1))v*=.88;
+  const b=Math.min(255,B[i]|0);let v=lut[b];
+  if(G)v+=G[i]*hk;
+  v*=vig[i];
+  if(noise)v+=(Math.random()-.5)*noise*(.4+v);
+  if(spark&&Math.random()<spark)v+=.5+Math.random()*.5;
+  if(hx)v*=1-hx*hexm[i];
+  v*=wu;
   v=v<0?0:v>1?1:v;
-  if(mode==='green'){d[j]=255*v*v*.45;d[j+1]=255*v;d[j+2]=255*v*v*.3}
-  else if(mode==='white'){d[j]=232*v;d[j+1]=238*v;d[j+2]=255*v}
+  if(mode==='green'){d[j]=255*Math.pow(v,1.6)*.62;d[j+1]=255*v;d[j+2]=255*Math.pow(v,2.2)*.28}
+  else if(mode==='white'){d[j]=228*v+20*v*v;d[j+1]=236*v+16*v*v;d[j+2]=255*v}
   else if(mode==='thermal'){const k=(v*255|0)*3;d[j]=thermal[k];d[j+1]=thermal[k+1];d[j+2]=thermal[k+2]}
   else{const f=v*255/(B[i]+6);d[j]=Math.min(255,d[j]*f);d[j+1]=Math.min(255,d[j+1]*f);d[j+2]=Math.min(255,d[j+2]*f)}
  }
  return img}
 
 function stop(){cancelAnimationFrame(raf);if(vid){vid.pause();if(vid.src&&vid.src.startsWith('blob:'))URL.revokeObjectURL(vid.src);vid.srcObject=null;vid.remove()}vid=null;
- if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;acc=null;torchOn=false;$('torch').hidden=true}
+ if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;acc=null;sLo=-1}
 
 function loop(){
  if(!vid)return;
@@ -185,10 +207,10 @@ async function startLive(){
  if(!navigator.mediaDevices?.getUserMedia)throw new Error('nocam');
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},audio:false});
  vid=mkVid();vid.srcObject=stream;
- await vid.play();frames=0;
+ await vid.play();frames=0;warm=performance.now();
  setTimeout(()=>{if(stream&&!(vid&&vid.videoWidth))msg('The camera is not sending a picture. Close other apps using the camera and tap ⚙︎ → Back to live.',6000)},3000);
  const tr=stream.getVideoTracks()[0];
- try{const cap=tr.getCapabilities?.()||{};if(cap.torch)$('torch').hidden=false;
+ try{const cap=tr.getCapabilities?.()||{};if(cap.torch){}
   const adv={};if(cap.exposureMode?.includes?.('continuous'))adv.exposureMode='continuous';if(cap.exposureCompensation)adv.exposureCompensation=cap.exposureCompensation.max;
   if(cap.frameRate)adv.frameRate=Math.max(cap.frameRate.min||1,15);
   if(Object.keys(adv).length)await tr.applyConstraints({advanced:[adv]}).catch(()=>{})}catch(e){}
@@ -200,11 +222,25 @@ $('go').onclick=async()=>{
 
 $('flip').onclick=async()=>{facing=facing==='environment'?'user':'environment';try{await startLive()}catch(e){msg('Could not switch camera.')}};
 $('hold').onclick=()=>{held=!held;$('hold').setAttribute('aria-pressed',held);msg(held?'Frozen':'')};
-$('torch').onclick=async()=>{const tr=stream?.getVideoTracks()[0];if(!tr)return;
- try{torchOn=!torchOn;await tr.applyConstraints({advanced:[{torch:torchOn}]});$('torch').setAttribute('aria-pressed',torchOn)}catch(e){msg('Torch not supported here.')}};
+const FOVN=['Full screen','Single tube','Dual tube'];
+function setFov(f){fov=f;cv.classList.toggle('fov1',f===1);cv.classList.toggle('fov2',f===2);
+ $('fovBtn').textContent=['▢','◎','∞'][f];$('fovBtn').setAttribute('aria-label','Field of view: '+FOVN[f]);
+ for(const x of $('fovRow').children)x.style.borderColor=+x.dataset.f===f?'var(--acc)':'';persist()}
+$('fovBtn').onclick=()=>{setFov((fov+1)%3);msg(FOVN[fov],1200)};
+$('fovRow').onclick=e=>{const b=e.target.closest('[data-f]');if(b)setFov(+b.dataset.f)};
+setFov(fov);
 
 $('shutter').onclick=()=>{
- cv.toBlob(b=>{lastBlob=b;$('shot').src=URL.createObjectURL(b);$('sheet').hidden=false},'image/jpeg',.92)};
+ const sw=innerWidth,sh=innerHeight,fit=cv.classList.contains('fit'),sc=fit?Math.min(sw/cv.width,sh/cv.height):Math.max(sw/cv.width,sh/cv.height);
+ const vwid=Math.min(cv.width,sw/sc),vhei=Math.min(cv.height,sh/sc),o=document.createElement('canvas');o.width=Math.round(vwid);o.height=Math.round(vhei);
+ const ox=o.getContext('2d');ox.fillStyle='#000';ox.fillRect(0,0,o.width,o.height);
+ const vm=Math.min(sw,sh)/sc/100;
+ if(fov){ox.save();ox.beginPath();
+  if(fov===1)ox.arc(o.width/2,o.height/2,47*vm*.97,0,7);
+  else{ox.arc(o.width*.32,o.height/2,36*vm*.96,0,7);ox.moveTo(o.width*.68+36*vm*.96,o.height/2);ox.arc(o.width*.68,o.height/2,36*vm*.96,0,7)}
+  ox.clip()}
+ ox.drawImage(cv,(cv.width-vwid)/2,(cv.height-vhei)/2,vwid,vhei,0,0,o.width,o.height);if(fov)ox.restore();
+ o.toBlob(b=>{lastBlob=b;$('shot').src=URL.createObjectURL(b);$('sheet').hidden=false},'image/jpeg',.92)};
 $('share').onclick=async()=>{
  if(!lastBlob)return;const f=new File([lastBlob],'nightvision-'+Date.now()+'.jpg',{type:'image/jpeg'});
  try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else msg('Press and hold the image to save it.')}catch(e){}};
@@ -233,7 +269,7 @@ const setMode=m=>{mode=m;for(const x of $('modes').children)x.setAttribute('aria
 setMode(mode);
 $('modes').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;setMode(b.dataset.m);persist();redraw()};
 
-const fmt={gain:v=>v.toFixed(2)+'×',gamma:v=>v.toFixed(1),den:v=>Math.round(v*100)+'%',smooth:v=>Math.round(v*100)+'%',grain:v=>Math.round(v*100)+'%'};
+const fmt={halo:v=>Math.round(v*100)+'%',hex:v=>Math.round(v*100)+'%',gain:v=>v.toFixed(2)+'×',gamma:v=>v.toFixed(1),den:v=>Math.round(v*100)+'%',smooth:v=>Math.round(v*100)+'%',grain:v=>Math.round(v*100)+'%'};
 for(const k of ids){const o=$('o'+k[0].toUpperCase()+k.slice(1)),u=()=>o.textContent=fmt[k](+$(k).value);u();
  $(k).addEventListener('input',()=>{u();persist();redraw()})}
 
