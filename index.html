@@ -43,6 +43,7 @@ button,label{font:inherit;color:inherit;cursor:pointer;-webkit-user-select:none;
 input[type=range]{width:100%;accent-color:var(--acc);height:30px}
 .prow{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .pbtn{min-height:44px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:#0b170f;font-weight:600;font-size:14px}
+video.hid{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 #sheet{position:fixed;inset:0;background:#000e;display:grid;place-items:center;padding:20px}
 #sheet[hidden],#start[hidden]{display:none}
@@ -77,10 +78,10 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 <div id="msg" role="status"></div>
 
 <div id="panel">
- <label><span>Gain <output id="oGain"></output></span><input id="gain" type="range" min="0.6" max="3" step="0.05" value="1.5"></label>
+ <label><span>Gain <output id="oGain"></output></span><input id="gain" type="range" min="0.6" max="6" step="0.05" value="1.5"></label>
  <label><span>Shadow boost <output id="oGamma"></output></span><input id="gamma" type="range" min="1" max="3.5" step="0.05" value="1.9"></label>
  <label><span>Noise reduction <output id="oDen"></output></span><input id="den" type="range" min="0" max="1" step="0.05" value="0.35"></label>
- <label><span>Frame smoothing <output id="oSmooth"></output></span><input id="smooth" type="range" min="0" max="0.95" step="0.05" value="0.75"></label>
+ <label><span>Frame smoothing <output id="oSmooth"></output></span><input id="smooth" type="range" min="0" max="0.97" step="0.01" value="0.8"></label>
  <label><span>Grain <output id="oGrain"></output></span><input id="grain" type="range" min="0" max="1" step="0.05" value="0.2"></label>
  <div class="prow">
   <label class="pbtn" for="fPhoto">Open photo</label><input id="fPhoto" type="file" accept="image/*">
@@ -114,7 +115,8 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 const $=i=>document.getElementById(i);
 const cv=$('view'),cx=cv.getContext('2d',{willReadFrequently:true});
 const work=document.createElement('canvas'),wx=work.getContext('2d',{willReadFrequently:true});
-const DEF={gain:1.5,gamma:1.9,den:.35,smooth:.75,grain:.2};
+const DEF={gain:1.5,gamma:1.9,den:.35,smooth:.8,grain:.2};let lastHi=255,frames=0;
+function mkVid(){const v=document.createElement('video');v.className='hid';v.playsInline=true;v.muted=true;v.autoplay=true;v.setAttribute('playsinline','');v.setAttribute('muted','');v.setAttribute('autoplay','');document.body.appendChild(v);return v}
 const ids=Object.keys(DEF);
 let mode='green',raf=0,vid=null,stream=null,acc=null,vig=null,vw=0,vh=0,photo=null,pend=0,facing='environment',held=false,torchOn=false,lastBlob=null;
 
@@ -148,6 +150,7 @@ function render(img,w,h,temporal){
  const H=new Uint32Array(256);for(let i=0;i<N;i++)H[Math.min(255,B[i]|0)]++;
  let lo=0,hi=255,c=0;for(let i=0;i<256;i++){c+=H[i];if(c>=N*.01){lo=i;break}}
  c=0;for(let i=0;i<256;i++){c+=H[i];if(c>=N*.995){hi=i;break}}
+ if(temporal)lastHi=hi;
  if(hi-lo<10)hi=lo+10;
  const lut=new Float32Array(256);
  for(let i=0;i<256;i++){let v=(i-lo)/(hi-lo);v=v<0?0:v>1?1:v;v=Math.pow(v,1/p.gamma)*p.gain;lut[i]=v>1?1:v}
@@ -164,7 +167,7 @@ function render(img,w,h,temporal){
  }
  return img}
 
-function stop(){cancelAnimationFrame(raf);if(vid){vid.pause();if(vid.src&&vid.src.startsWith('blob:'))URL.revokeObjectURL(vid.src)}vid=null;
+function stop(){cancelAnimationFrame(raf);if(vid){vid.pause();if(vid.src&&vid.src.startsWith('blob:'))URL.revokeObjectURL(vid.src);vid.srcObject=null;vid.remove()}vid=null;
  if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;acc=null;torchOn=false;$('torch').hidden=true}
 
 function loop(){
@@ -173,17 +176,22 @@ function loop(){
   const s=Math.min(1,720/Math.max(vid.videoWidth,vid.videoHeight)),w=Math.round(vid.videoWidth*s),h=Math.round(vid.videoHeight*s);
   if(work.width!==w||work.height!==h){work.width=w;work.height=h;cv.width=w;cv.height=h}
   wx.drawImage(vid,0,0,w,h);
-  cx.putImageData(render(wx.getImageData(0,0,w,h),w,h,true),0,0)}
+  cx.putImageData(render(wx.getImageData(0,0,w,h),w,h,true),0,0);
+  if(++frames%90===0&&stream&&lastHi<5)msg('Almost no light is reaching the camera. Let in a tiny bit of light (a screen, a window) and it will amplify it.',3000)}
  raf=requestAnimationFrame(loop)}
 
 async function startLive(){
  stop();photo=null;cv.classList.remove('fit');$('ret').hidden=false;
  if(!navigator.mediaDevices?.getUserMedia)throw new Error('nocam');
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},audio:false});
- vid=document.createElement('video');vid.playsInline=true;vid.muted=true;vid.setAttribute('playsinline','');vid.srcObject=stream;
- await vid.play();
+ vid=mkVid();vid.srcObject=stream;
+ await vid.play();frames=0;
+ setTimeout(()=>{if(stream&&!(vid&&vid.videoWidth))msg('The camera is not sending a picture. Close other apps using the camera and tap ⚙︎ → Back to live.',6000)},3000);
  const tr=stream.getVideoTracks()[0];
- try{const cap=tr.getCapabilities?.();if(cap&&cap.torch)$('torch').hidden=false}catch(e){}
+ try{const cap=tr.getCapabilities?.()||{};if(cap.torch)$('torch').hidden=false;
+  const adv={};if(cap.exposureMode?.includes?.('continuous'))adv.exposureMode='continuous';if(cap.exposureCompensation)adv.exposureCompensation=cap.exposureCompensation.max;
+  if(cap.frameRate)adv.frameRate=Math.max(cap.frameRate.min||1,15);
+  if(Object.keys(adv).length)await tr.applyConstraints({advanced:[adv]}).catch(()=>{})}catch(e){}
  loop()}
 
 $('go').onclick=async()=>{
@@ -218,7 +226,7 @@ $('fPhoto').onchange=e=>{const f=e.target.files[0];if(!f)return;stop();$('ret').
  im.onerror=()=>msg("That photo couldn't be opened.");im.src=url;e.target.value=''};
 
 $('fVideo').onchange=async e=>{const f=e.target.files[0];if(!f)return;stop();photo=null;$('ret').hidden=true;cv.classList.add('fit');$('panel').classList.remove('open');$('start').hidden=true;
- vid=document.createElement('video');vid.playsInline=true;vid.muted=true;vid.loop=true;vid.src=URL.createObjectURL(f);
+ vid=mkVid();vid.loop=true;vid.src=URL.createObjectURL(f);
  try{await vid.play();loop()}catch(err){msg("That video couldn't be played.")}e.target.value=''};
 
 const setMode=m=>{mode=m;for(const x of $('modes').children)x.setAttribute('aria-pressed',x.dataset.m===m)};
